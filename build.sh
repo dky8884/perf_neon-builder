@@ -221,6 +221,8 @@ source scripts/goodies.sh
 # Compile kernel
 echo "-- Prepping build environment..."
 cd "$KERNEL_DIR"
+echo "-- Applying PRoot clone3 freezer fix..."
+python3 ../scripts/apply_proot_fix.py
 mkdir -p out &> /dev/null
 echo "-- Parsing final defconfig..."
 config_step "$COMPILE_DEFCONFIG"

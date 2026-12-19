@@ -1,43 +1,29 @@
 from pathlib import Path
 
-files_to_check = [Path("kernel/signal.c"), Path("kernel/ptrace.c")]
-found_any = False
+path = Path("kernel/signal.c")
+if not path.exists():
+    raise SystemExit("kernel/signal.c not found")
 
-for path in files_to_check:
-    if not path.exists():
-        print(f"SKIP: {path} not found")
-        continue
+lines = path.read_text().splitlines()
+new_lines = []
+patched = 0
 
-    src = path.read_text()
-    lines = src.splitlines()
+for i, line in enumerate(lines):
+    new_lines.append(line)
+    # Match exact standalone freezable_schedule(); calls
+    if line.strip() == "freezable_schedule();":
+        # Check if the very next non-empty line already calls cgroup_leave_frozen
+        next_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
+        if "cgroup_leave_frozen" not in next_line:
+            indent = line[: len(line) - len(line.lstrip())]
+            new_lines.append(f"{indent}cgroup_leave_frozen(true);")
+            print(f"PATCHED after line {i + 1}: added cgroup_leave_frozen(true);")
+            patched += 1
+        else:
+            print(f"SKIP line {i + 1}: already followed by {next_line}")
 
-    # Print matching lines so we can see the exact 4.14 code in build logs
-    matches = [
-        (i + 1, line)
-        for i, line in enumerate(lines)
-        if "freezable_schedule" in line or "cgroup_leave_frozen" in line
-    ]
-    if matches:
-        print(f"=== Matches in {path} ===")
-        for lineno, text in matches:
-            print(f"  {lineno}: {text}")
-
-    if "cgroup_leave_frozen(true)" in src:
-        print(f"INFO: cgroup_leave_frozen(true) already present in {path}")
-        found_any = True
-        continue
-
-    # Only patch if cgroup_leave_frozen exists in this kernel tree
-    if "freezable_schedule();" in src and "cgroup_leave_frozen" in src:
-        path.write_text(
-            src.replace(
-                "freezable_schedule();",
-                "freezable_schedule();\n\tcgroup_leave_frozen(true);",
-                1,
-            )
-        )
-        print(f"SUCCESS: Patched {path}")
-        found_any = True
-
-if not found_any:
-    print("DIAGNOSTIC: Neither freezable_schedule()+cgroup_leave_frozen() was patched.")
+if patched > 0:
+    path.write_text("\n".join(new_lines) + "\n")
+    print(f"SUCCESS: Patched {patched} location(s) in kernel/signal.c")
+else:
+    print("INFO: No unpatched freezable_schedule(); calls found.")
